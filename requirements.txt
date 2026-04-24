@@ -1,0 +1,28 @@
+# Web Framework
+fastapi==0.109.2
+uvicorn[standard]==0.27.1
+streamlit==1.32.0
+
+# Database
+neo4j==5.18.0
+
+# Excel Processing
+openpyxl==3.1.2
+xlwings==0.31.1
+
+# Data Validation
+pydantic==2.6.4
+pydantic-settings==2.2.1
+
+# LLM
+anthropic==0.21.0
+openai==1.12.0  # For 百炼 (Bailian) API compatibility
+
+# Utilities
+python-multipart==0.0.9
+python-dotenv==1.0.1
+pydantic==2.6.4
+
+# Testing
+pytest==8.0.2
+pytest-asyncio==0.23.5

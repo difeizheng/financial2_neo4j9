@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+*.xlsx
+test_*.xlsx
+.claude/
+.env
+sample_pumped_storage_model.xlsx

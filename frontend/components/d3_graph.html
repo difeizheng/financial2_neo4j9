@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Financial Knowledge Graph Visualization</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+        }
+        #graph-container {
+            width: 100%;
+            height: 100vh;
+            position: relative;
+        }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            z-index: 100;
+        }
+        #legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            z-index: 100;
+        }
+        #tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            max-width: 300px;
+            z-index: 200;
+        }
+        .control-group {
+            margin-bottom: 12px;
+        }
+        .control-group label {
+            display: block;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+        .control-group input[type="range"] {
+            width: 150px;
+        }
+        .control-group select {
+            width: 150px;
+            padding: 4px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        .node-label {
+            font-size: 10px;
+            fill: #333;
+            pointer-events: none;
+            text-anchor: middle;
+        }
+        .link {
+            stroke-opacity: 0.6;
+            transition: stroke-opacity 0.2s;
+        }
+        .link:hover {
+            stroke-opacity: 1;
+        }
+        .node {
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .node:hover {
+            stroke: #333;
+            stroke-width: 2px;
+        }
+        .node.dimmed {
+            opacity: 0.2;
+        }
+        .link.dimmed {
+            opacity: 0.1;
+        }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        button:hover {
+            background: #1d4ed8;
+        }
+        button.secondary {
+            background: #6b7280;
+        }
+        button.secondary:hover {
+            background: #4b5563;
+        }
+        .search-box {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            z-index: 100;
+        }
+        .search-box input {
+            width: 200px;
+            padding: 6px 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+    <div id="graph-container"></div>
+
+    <div id="controls">
+        <h3 style="margin: 0 0 15px 0; font-size: 14px;">图谱控制</h3>
+
+        <div class="control-group">
+            <label>显示模式</label>
+            <select id="view-mode">
+                <option value="all">全部节点</option>
+                <option value="concepts">仅业务概念</option>
+                <option value="dependencies">依赖关系</option>
+                <option value="sheet">按工作表</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>节点引力</label>
+            <input type="range" id="charge-strength" min="-1000" max="-50" value="-300">
+        </div>
+
+        <div class="control-group">
+            <label>链接距离</label>
+            <input type="range" id="link-distance" min="20" max="200" value="80">
+        </div>
+
+        <div class="control-group">
+            <button onclick="resetZoom()">重置视图</button>
+            <button class="secondary" onclick="toggleAnimation()">暂停/继续</button>
+        </div>
+    </div>
+
+    <div class="search-box">
+        <input type="text" id="search-input" placeholder="搜索节点..." onkeyup="handleSearch(event)">
+        <div id="search-results" style="margin-top: 8px; max-height: 150px; overflow-y: auto;"></div>
+    </div>
+
+    <div id="legend">
+        <h4 style="margin: 0 0 10px 0; font-size: 13px;">节点类型</h4>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #3b82f6;"></div>
+            <span>Cell (单元格)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #10b981;"></div>
+            <span>Concept (业务概念)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #f59e0b;"></div>
+            <span>Sheet (工作表)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #ef4444;"></div>
+            <span>Header (表头)</span>
+        </div>
+        <hr style="margin: 10px 0; border: none; border-top: 1px solid #eee;">
+        <h4 style="margin: 0 0 10px 0; font-size: 13px;">关系类型</h4>
+        <div class="legend-item">
+            <svg width="20" height="12" style="margin-right: 8px;">
+                <line x1="0" y1="6" x2="20" y2="6" stroke="#999" stroke-width="2"/>
+            </svg>
+            <span>依赖 (DEPENDS_ON)</span>
+        </div>
+        <div class="legend-item">
+            <svg width="20" height="12" style="margin-right: 8px;">
+                <line x1="0" y1="6" x2="20" y2="6" stroke="#10b981" stroke-width="2"/>
+            </svg>
+            <span>语义 (SEMANTIC_PART)</span>
+        </div>
+        <div class="legend-item">
+            <svg width="20" height="12" style="margin-right: 8px;">
+                <line x1="0" y1="6" x2="20" y2="6" stroke="#f59e0b" stroke-width="2"/>
+            </svg>
+            <span>包含 (CONTAINS)</span>
+        </div>
+    </div>
+
+    <div id="tooltip"></div>
+
+    <script>
+        // Graph data (will be populated by Streamlit)
+        let graphData = {
+            nodes: [],
+            links: []
+        };
+
+        // D3 variables
+        let svg, simulation, g, zoom;
+        let width, height;
+        let animationRunning = true;
+        let selectedNode = null;
+        let highlightedNodes = new Set();
+
+        // Color scale
+        const nodeColors = {
+            'Cell': '#3b82f6',
+            'Concept': '#10b981',
+            'Sheet': '#f59e0b',
+            'Header': '#ef4444',
+            'default': '#6b7280'
+        };
+
+        const linkColors = {
+            'DEPENDS_ON': '#999',
+            'SEMANTIC_PART': '#10b981',
+            'CONTAINS': '#f59e0b',
+            'CALCULATES': '#8b5cf6',
+            'default': '#ccc'
+        };
+
+        // Initialize visualization
+        function initGraph() {
+            const container = document.getElementById('graph-container');
+            width = container.clientWidth;
+            height = container.clientHeight;
+
+            // Create SVG
+            svg = d3.select('#graph-container')
+                .append('svg')
+                .attr('width', width)
+                .attr('height', height);
+
+            // Add zoom behavior
+            zoom = d3.zoom()
+                .scaleExtent([0.1, 4])
+                .on('zoom', (event) => {
+                    g.attr('transform', event.transform);
+                });
+
+            svg.call(zoom);
+
+            // Create main group
+            g = svg.append('g');
+
+            // Initialize with empty data
+            updateGraph();
+        }
+
+        // Update graph with data
+        function updateGraph() {
+            // Clear existing
+            g.selectAll('*').remove();
+
+            if (!graphData.nodes.length) {
+                g.append('text')
+                    .attr('x', width / 2)
+                    .attr('y', height / 2)
+                    .attr('text-anchor', 'middle')
+                    .attr('fill', '#999')
+                    .text('暂无数据 - 请上传Excel文件');
+                return;
+            }
+
+            // Create simulation
+            const chargeStrength = +document.getElementById('charge-strength').value;
+            const linkDistance = +document.getElementById('link-distance').value;
+
+            simulation = d3.forceSimulation(graphData.nodes)
+                .force('link', d3.forceLink(graphData.links)
+                    .id(d => d.id)
+                    .distance(linkDistance))
+                .force('charge', d3.forceManyBody().strength(chargeStrength))
+                .force('center', d3.forceCenter(width / 2, height / 2))
+                .force('collision', d3.forceCollide().radius(d => getNodeRadius(d) + 5));
+
+            // Create links
+            const link = g.append('g')
+                .attr('class', 'links')
+                .selectAll('line')
+                .data(graphData.links)
+                .join('line')
+                .attr('class', 'link')
+                .attr('stroke', d => linkColors[d.type] || linkColors.default)
+                .attr('stroke-width', d => d.type === 'DEPENDS_ON' ? 1.5 : 1);
+
+            // Create nodes
+            const node = g.append('g')
+                .attr('class', 'nodes')
+                .selectAll('circle')
+                .data(graphData.nodes)
+                .join('circle')
+                .attr('class', 'node')
+                .attr('r', d => getNodeRadius(d))
+                .attr('fill', d => nodeColors[d.type] || nodeColors.default)
+                .attr('stroke', d => d.type === 'Concept' ? '#059669' : 'white')
+                .attr('stroke-width', d => d.type === 'Concept' ? 3 : 2)
+                .call(d3.drag()
+                    .on('start', dragstarted)
+                    .on('drag', dragged)
+                    .on('end', dragended));
+
+            // Add labels for important nodes
+            const label = g.append('g')
+                .attr('class', 'labels')
+                .selectAll('text')
+                .data(graphData.nodes.filter(d => shouldShowLabel(d)))
+                .join('text')
+                .attr('class', 'node-label')
+                .attr('dy', d => getNodeRadius(d) + 12)
+                .text(d => truncateLabel(d.name || d.id, 15));
+
+            // Tooltip and interactions
+            node.on('mouseover', (event, d) => {
+                showTooltip(event, d);
+                highlightNode(d);
+            })
+            .on('mouseout', () => {
+                hideTooltip();
+                clearHighlight();
+            })
+            .on('click', (event, d) => {
+                selectNode(d);
+            });
+
+            // Update positions on tick
+            simulation.on('tick', () => {
+                link
+                    .attr('x1', d => d.source.x)
+                    .attr('y1', d => d.source.y)
+                    .attr('x2', d => d.target.x)
+                    .attr('y2', d => d.target.y);
+
+                node
+                    .attr('cx', d => d.x)
+                    .attr('cy', d => d.y);
+
+                label
+                    .attr('x', d => d.x)
+                    .attr('y', d => d.y);
+            });
+        }
+
+        // Helper functions
+        function getNodeRadius(d) {
+            if (d.type === 'Concept') return 12;
+            if (d.type === 'Sheet') return 15;
+            if (d.type === 'Header') return 8;
+            if (d.confidence && d.confidence < 0.8) return 4;
+            return 6;
+        }
+
+        function shouldShowLabel(d) {
+            return d.type === 'Concept' ||
+                   d.type === 'Sheet' ||
+                   (d.type === 'Cell' && d.is_head);
+        }
+
+        function truncateLabel(str, maxLen) {
+            if (!str) return '';
+            return str.length > maxLen ? str.substring(0, maxLen) + '...' : str;
+        }
+
+        // Tooltip functions
+        function showTooltip(event, d) {
+            const tooltip = document.getElementById('tooltip');
+            let content = `<strong>${d.name || d.id}</strong><br>`;
+            content += `类型: ${d.type || 'Unknown'}<br>`;
+
+            if (d.value !== undefined && d.value !== null) {
+                content += `值: ${d.value}<br>`;
+            }
+            if (d.sheet) {
+                content += `工作表: ${d.sheet}<br>`;
+            }
+            if (d.category) {
+                content += `分类: ${d.category}<br>`;
+            }
+            if (d.formula_raw) {
+                content += `公式: ${d.formula_raw.substring(0, 50)}...<br>`;
+            }
+            if (d.confidence !== undefined) {
+                content += `置信度: ${(d.confidence * 100).toFixed(0)}%`;
+            }
+
+            tooltip.innerHTML = content;
+            tooltip.style.left = (event.pageX + 10) + 'px';
+            tooltip.style.top = (event.pageY - 10) + 'px';
+            tooltip.style.opacity = 1;
+        }
+
+        function hideTooltip() {
+            document.getElementById('tooltip').style.opacity = 0;
+        }
+
+        // Highlight functions
+        function highlightNode(d) {
+            if (selectedNode) return; // Don't override selection
+
+            // Find connected nodes
+            const connected = new Set();
+            connected.add(d.id);
+
+            graphData.links.forEach(l => {
+                if (l.source.id === d.id) connected.add(l.target.id);
+                if (l.target.id === d.id) connected.add(l.source.id);
+            });
+
+            // Dim others
+            d3.selectAll('.node').classed('dimmed', n => !connected.has(n.id));
+            d3.selectAll('.link').classed('dimmed', l =>
+                !connected.has(l.source.id) && !connected.has(l.target.id)
+            );
+        }
+
+        function clearHighlight() {
+            if (selectedNode) return;
+            d3.selectAll('.node').classed('dimmed', false);
+            d3.selectAll('.link').classed('dimmed', false);
+        }
+
+        function selectNode(d) {
+            selectedNode = selectedNode === d ? null : d;
+
+            if (selectedNode) {
+                // Highlight connected component
+                const connected = new Set();
+                const queue = [d.id];
+
+                while (queue.length) {
+                    const id = queue.shift();
+                    if (connected.has(id)) continue;
+                    connected.add(id);
+
+                    graphData.links.forEach(l => {
+                        if (l.source.id === id) queue.push(l.target.id);
+                        if (l.target.id === id) queue.push(l.source.id);
+                    });
+                }
+
+                d3.selectAll('.node').classed('dimmed', n => !connected.has(n.id));
+                d3.selectAll('.link').classed('dimmed', l =>
+                    !connected.has(l.source.id) || !connected.has(l.target.id)
+                );
+            } else {
+                clearHighlight();
+            }
+        }
+
+        // Drag functions
+        function dragstarted(event, d) {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+        }
+
+        function dragged(event, d) {
+            d.fx = event.x;
+            d.fy = event.y;
+        }
+
+        function dragended(event, d) {
+            if (!event.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+        }
+
+        // Control functions
+        function resetZoom() {
+            svg.transition().duration(750).call(
+                zoom.transform,
+                d3.zoomIdentity
+            );
+        }
+
+        function toggleAnimation() {
+            animationRunning = !animationRunning;
+            if (animationRunning) {
+                simulation.restart();
+            } else {
+                simulation.stop();
+            }
+        }
+
+        // Search function
+        function handleSearch(event) {
+            const query = event.target.value.toLowerCase();
+            const resultsDiv = document.getElementById('search-results');
+
+            if (!query) {
+                resultsDiv.innerHTML = '';
+                return;
+            }
+
+            const matches = graphData.nodes.filter(n =>
+                (n.name && n.name.toLowerCase().includes(query)) ||
+                (n.id && n.id.toLowerCase().includes(query)) ||
+                (n.value && String(n.value).toLowerCase().includes(query))
+            ).slice(0, 10);
+
+            if (matches.length) {
+                resultsDiv.innerHTML = matches.map(n =>
+                    `<div style="padding: 4px 8px; cursor: pointer; border-bottom: 1px solid #eee;"
+                          onclick="focusOnNode('${n.id}')"
+                          onmouseover="this.style.background='#f3f4f6'"
+                          onmouseout="this.style.background='white'">
+                        <strong>${n.name || n.id}</strong>
+                        <span style="color: #666; font-size: 11px;">${n.type}</span>
+                    </div>`
+                ).join('');
+            } else {
+                resultsDiv.innerHTML = '<div style="padding: 8px; color: #666;">无匹配结果</div>';
+            }
+        }
+
+        function focusOnNode(nodeId) {
+            const node = graphData.nodes.find(n => n.id === nodeId);
+            if (!node) return;
+
+            // Center view on node
+            const scale = 1.5;
+            const x = width / 2 - node.x * scale;
+            const y = height / 2 - node.y * scale;
+
+            svg.transition().duration(750).call(
+                zoom.transform,
+                d3.zoomIdentity.translate(x, y).scale(scale)
+            );
+
+            selectNode(node);
+        }
+
+        // Update from controls
+        document.getElementById('charge-strength').addEventListener('input', updateGraph);
+        document.getElementById('link-distance').addEventListener('input', updateGraph);
+
+        document.getElementById('view-mode').addEventListener('change', function() {
+            const mode = this.value;
+            filterGraph(mode);
+        });
+
+        function filterGraph(mode) {
+            let filteredNodes = graphData.nodes;
+            let filteredLinks = graphData.links;
+
+            if (mode === 'concepts') {
+                filteredNodes = graphData.nodes.filter(n => n.type === 'Concept');
+                const nodeIds = new Set(filteredNodes.map(n => n.id));
+                filteredLinks = graphData.links.filter(l =>
+                    nodeIds.has(typeof l.source === 'object' ? l.source.id : l.source) &&
+                    nodeIds.has(typeof l.target === 'object' ? l.target.id : l.target)
+                );
+            } else if (mode === 'dependencies') {
+                filteredLinks = graphData.links.filter(l => l.type === 'DEPENDS_ON');
+                const connectedIds = new Set();
+                filteredLinks.forEach(l => {
+                    connectedIds.add(typeof l.source === 'object' ? l.source.id : l.source);
+                    connectedIds.add(typeof l.target === 'object' ? l.target.id : l.target);
+                });
+                filteredNodes = graphData.nodes.filter(n => connectedIds.has(n.id));
+            }
+
+            // Update with filtered data
+            // (In real implementation, this would properly filter the display)
+            console.log('Filter mode:', mode, 'Nodes:', filteredNodes.length);
+        }
+
+        // Message handler for Streamlit
+        window.addEventListener('message', function(event) {
+            if (event.data.type === 'updateGraph') {
+                graphData = event.data.payload;
+                updateGraph();
+            }
+        });
+
+        // Initialize
+        initGraph();
+
+        // Sample data for testing (remove in production)
+        if (!graphData.nodes.length) {
+            graphData = {
+                nodes: [
+                    {id: 'concept_1', name: '动态总投资', type: 'Concept', category: '资金筹措', value: 973381.77, confidence: 0.95},
+                    {id: 'concept_2', name: '建设期', type: 'Concept', category: '工程计划', value: 5, confidence: 0.90},
+                    {id: 'cell_1', name: '表1_7_B', type: 'Cell', sheet: '表1', value: '动态总投资(自主)', confidence: 1.0},
+                    {id: 'cell_2', name: '表1_7_C', type: 'Cell', sheet: '表1', value: 973381.77, formula_raw: '=D8+D9+D35', confidence: 1.0},
+                    {id: 'cell_3', name: 'cell_3', type: 'Cell', sheet: '参数输入表', value: '建设期', confidence: 1.0},
+                    {id: 'sheet_1', name: '表1-资金筹措', type: 'Sheet', confidence: 1.0},
+                ],
+                links: [
+                    {source: 'cell_1', target: 'concept_1', type: 'SEMANTIC_PART'},
+                    {source: 'cell_2', target: 'concept_1', type: 'SEMANTIC_PART'},
+                    {source: 'concept_1', target: 'concept_2', type: 'DEPENDS_ON'},
+                    {source: 'sheet_1', target: 'cell_1', type: 'CONTAINS'},
+                    {source: 'sheet_1', target: 'cell_2', type: 'CONTAINS'},
+                ]
+            };
+            updateGraph();
+        }
+    </script>
+</body>
+</html>
